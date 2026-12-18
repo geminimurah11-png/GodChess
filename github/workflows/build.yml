@@ -1,0 +1,55 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Siapkan file web (library dibundel agar jalan offline)
+        run: |
+          mkdir www
+          cp index.html www/index.html
+          curl -fsSL https://cdn.tailwindcss.com/3.4.17 -o www/tailwind.js
+          curl -fsSL https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js -o www/chess.min.js
+          sed -i 's|https://cdn.tailwindcss.com|tailwind.js|; s|https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js|chess.min.js|' www/index.html
+
+      - name: Buat proyek Android (Capacitor)
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap init "Studio Catur" com.studio.catur --web-dir=www
+          npx cap add android
+          npx cap sync android
+
+      - name: Bangun APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Terbitkan APK ke Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk studio-catur.apk
+          gh release create "v${{ github.run_number }}" studio-catur.apk \
+            --title "Studio Catur v${{ github.run_number }}" \
+            --notes "APK siap unduh dan pasang."
